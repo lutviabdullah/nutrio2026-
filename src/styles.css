@@ -1,0 +1,159 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-display: "Fredoka", "Plus Jakarta Sans", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  /* Whimsical Minimalist Pastel Palette (WCAG AA >= 4.5:1 paired inks) */
+  --color-cream: #FDFCF8;
+  --color-canvas: #FAF8F2;
+  --color-surface: #FFFFFF;
+  --color-oat: #F6F3EC;
+  --color-line: #EAE4D8;
+  --color-line-strong: #D6CEBE;
+
+  --color-ink: #1F2925;
+  --color-ink-soft: #54625C;
+  --color-ink-muted: #54625C;
+
+  --color-matcha-bg: #E6F6ED;
+  --color-matcha-border: #B5E4CA;
+  --color-matcha-ink: #135437;
+  --color-matcha-accent: #1E8857;
+
+  --color-peach-bg: #FFF0E7;
+  --color-peach-border: #FACBB0;
+  --color-peach-ink: #843616;
+  --color-peach-accent: #DC6B35;
+
+  --color-lavender-bg: #F3EEFF;
+  --color-lavender-border: #D4C5FC;
+  --color-lavender-ink: #4A2A8A;
+  --color-lavender-accent: #6E49C7;
+
+  --color-butter-bg: #FFF7D8;
+  --color-butter-border: #F2D88A;
+  --color-butter-ink: #6E4806;
+  --color-butter-accent: #BF830A;
+
+  --color-blush-bg: #FDEBF1;
+  --color-blush-border: #F6B9CD;
+  --color-blush-ink: #8E1F45;
+  --color-blush-accent: #C73262;
+
+  --color-sky-bg: #E7F5FE;
+  --color-sky-border: #B0DCF7;
+  --color-sky-ink: #104E70;
+  --color-sky-accent: #167EB3;
+}
+
+@layer base {
+  html,
+  body {
+    margin: 0;
+    padding: 0;
+    min-height: 100dvh;
+    background-color: var(--color-cream);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    overflow-x: clip;
+  }
+
+  h1,
+  h2,
+  h3,
+  .font-display {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+
+  button,
+  input,
+  select {
+    font: inherit;
+  }
+
+  button {
+    cursor: pointer;
+  }
+
+  :where(button, a, input, select, summary, [tabindex]):focus-visible {
+    outline: 3px solid var(--color-lavender-accent);
+    outline-offset: 2px;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Whimsical gentle float for mascot illustrations */
+@keyframes gentleBob {
+  0%, 100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-3px);
+  }
+}
+
+.animate-bob {
+  animation: gentleBob 3.6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-bob {
+    animation: none;
+  }
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}
+
+/* Custom sleek scrollbar for horizontal filter strips */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Accessible toggle switch styling */
+.nutrio-switch {
+  appearance: none;
+  width: 44px;
+  height: 24px;
+  border-radius: 999px;
+  background-color: #DED7C8;
+  position: relative;
+  transition: background-color 180ms cubic-bezier(0.16, 1, 0.3, 1);
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.nutrio-switch::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  background-color: #FFFFFF;
+  box-shadow: 0 1px 3px rgba(31, 41, 37, 0.18);
+  transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.nutrio-switch:checked {
+  background-color: var(--color-matcha-accent);
+}
+
+.nutrio-switch:checked::after {
+  transform: translateX(20px);
+}

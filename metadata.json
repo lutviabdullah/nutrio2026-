@@ -1,0 +1,6 @@
+{
+  "name": "Nutrio · Gizi Seimbang & ESG Indonesia",
+  "description": "Aplikasi web gizi seimbang berbasis TKPI & FatSecret Indonesia, AI Food Scanner, edukasi & challenge ESG Indonesia yang relatable, dan profil target AKG Kemenkes 2026 dalam desain pastel minimalis.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
