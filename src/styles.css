@@ -103,8 +103,42 @@
   animation: gentleBob 3.6s ease-in-out infinite;
 }
 
+@keyframes piriFloat {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-3px); }
+}
+
+@keyframes piriBlink {
+  0%, 92%, 100% { transform: scaleY(1); }
+  95% { transform: scaleY(0.12); }
+}
+
+@keyframes piriLeafWiggle {
+  0%, 100% { transform: rotate(0deg); }
+  35% { transform: rotate(-5deg); }
+  70% { transform: rotate(4deg); }
+}
+
+.piri-float {
+  animation: piriFloat 3.4s ease-in-out infinite;
+}
+
+.piri-blink {
+  animation: piriBlink 4.5s infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.piri-leaf {
+  animation: piriLeafWiggle 4s ease-in-out infinite;
+  transform-origin: 60px 34px;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .animate-bob {
+  .animate-bob,
+  .piri-float,
+  .piri-blink,
+  .piri-leaf {
     animation: none;
   }
   *,

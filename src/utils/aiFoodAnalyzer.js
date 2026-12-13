@@ -1,5 +1,11 @@
-// Server-Backed AI Food Photo Analyzer (Gemini Vision via /api/analyze-food)
-// Zero client-side API keys. Supports multi-component plate decomposition aligned with FatSecret Indonesia & TKPI.
+// High-Precision AI Food & BPOM Label Analyzer (Gemini Interactions Vision via /api/analyze-food)
+// Zero client-side API keys. Supports multi-component plate decomposition, per-component calibration,
+// Top-3 disambiguation, and Indonesian barcode / TKPI lookup.
+
+import {
+  lookupFoodByQueryOrBarcode,
+  reconcileFullScanAnalysis,
+} from './nutritionScanEngine.js';
 
 function svgToDataUrl(svgString) {
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgString.trim())}`;
@@ -101,6 +107,35 @@ export const SAMPLE_MEAL_PHOTOS = [
   },
 ];
 
+const SAMPLE_COMPONENTS_MAP = {
+  'gado-gado': [
+    { nameId: 'Sayuran rebus (kangkung, tauge, kol)', nameEn: 'Steamed greens', grams: 120, caloriesKcal: 42, carbsG: 7.2, proteinG: 2.8, fatG: 0.4, fiberG: 3.8, sugarG: 1.5, sodiumMg: 45, plateGroup: 'sayur', preparationNote: 'rebus' },
+    { nameId: 'Lontong / ketupat', nameEn: 'Rice cake', grams: 80, caloriesKcal: 112, carbsG: 24.5, proteinG: 2.2, fatG: 0.3, fiberG: 0.5, sugarG: 0.1, sodiumMg: 12, plateGroup: 'pokok', preparationNote: 'rebus' },
+    { nameId: 'Tahu & tempe goreng', nameEn: 'Tofu & tempe', grams: 65, caloriesKcal: 118, carbsG: 5.8, proteinG: 8.5, fatG: 6.2, fiberG: 2.2, sugarG: 0.4, sodiumMg: 145, plateGroup: 'lauk', preparationNote: 'goreng' },
+    { nameId: 'Bumbu kacang gurih', nameEn: 'Peanut sauce', grams: 55, caloriesKcal: 118, carbsG: 8.5, proteinG: 3.0, fatG: 5.6, fiberG: 1.4, sugarG: 3.5, sodiumMg: 258, plateGroup: 'bumbu', preparationNote: 'uleg' },
+  ],
+  'ikan-bakar': [
+    { nameId: 'Ikan kembung bakar kecap', nameEn: 'Grilled mackerel', grams: 120, caloriesKcal: 215, carbsG: 3.5, proteinG: 25.5, fatG: 10.6, fiberG: 0, sugarG: 2.0, sodiumMg: 280, plateGroup: 'lauk', preparationNote: 'bakar' },
+    { nameId: 'Nasi putih pulen', nameEn: 'Steamed rice', grams: 140, caloriesKcal: 182, carbsG: 40.0, proteinG: 3.8, fatG: 0.4, fiberG: 0.6, sugarG: 0.1, sodiumMg: 4, plateGroup: 'pokok', preparationNote: 'kukus' },
+    { nameId: 'Lalapan timun, kemangi & sambal', nameEn: 'Fresh greens & chili', grams: 50, caloriesKcal: 68, carbsG: 4.5, proteinG: 1.2, fatG: 0.8, fiberG: 2.4, sugarG: 1.1, sodiumMg: 236, plateGroup: 'sayur', preparationNote: 'segar' },
+  ],
+  'tempe-bowl': [
+    { nameId: 'Nasi merah pulen', nameEn: 'Red rice', grams: 150, caloriesKcal: 175, carbsG: 37.0, proteinG: 3.8, fatG: 1.4, fiberG: 3.3, sugarG: 0.3, sodiumMg: 4, plateGroup: 'pokok', preparationNote: 'kukus' },
+    { nameId: 'Tempe panggang rempah', nameEn: 'Roasted tempe', grams: 90, caloriesKcal: 185, carbsG: 10.2, proteinG: 13.0, fatG: 8.1, fiberG: 3.6, sugarG: 2.0, sodiumMg: 210, plateGroup: 'lauk', preparationNote: 'panggang' },
+    { nameId: 'Lalapan & sambal hijau', nameEn: 'Greens & green chili', grams: 60, caloriesKcal: 70, carbsG: 6.8, proteinG: 2.2, fatG: 2.0, fiberG: 1.8, sugarG: 1.5, sodiumMg: 276, plateGroup: 'sayur', preparationNote: 'segar' },
+  ],
+  rendang: [
+    { nameId: 'Daging sapi rendang bumbu padang', nameEn: 'Beef rendang', grams: 110, caloriesKcal: 365, carbsG: 7.0, proteinG: 25.0, fatG: 26.8, saturatedFatG: 11.2, fiberG: 0.8, sugarG: 2.6, sodiumMg: 460, plateGroup: 'lauk', preparationNote: 'santan' },
+    { nameId: 'Nasi putih pulen', nameEn: 'Steamed rice', grams: 130, caloriesKcal: 169, carbsG: 29.0, proteinG: 3.5, fatG: 0.4, fiberG: 0.5, sugarG: 0.1, sodiumMg: 4, plateGroup: 'pokok', preparationNote: 'kukus' },
+    { nameId: 'Kuah bumbu santan & sambal', nameEn: 'Coconut spice gravy', grams: 30, caloriesKcal: 51, carbsG: 2.0, proteinG: 0.5, fatG: 4.8, saturatedFatG: 3.3, fiberG: 0.5, sugarG: 1.8, sodiumMg: 376, plateGroup: 'bumbu', preparationNote: 'santan' },
+  ],
+  'kopi-susu-aren': [
+    { nameId: 'Espresso kopi lokal', nameEn: 'Local espresso', grams: 60, caloriesKcal: 5, carbsG: 0.5, proteinG: 0.2, fatG: 0, fiberG: 0, sugarG: 0, sodiumMg: 4, plateGroup: 'minuman', preparationNote: 'seduh' },
+    { nameId: 'Susu UHT full cream', nameEn: 'Full-cream milk', grams: 180, caloriesKcal: 135, carbsG: 9.5, proteinG: 5.3, fatG: 8.5, saturatedFatG: 5.4, fiberG: 0, sugarG: 9.0, sodiumMg: 88, plateGroup: 'minuman', preparationNote: 'dingin' },
+    { nameId: 'Sirup gula aren (20 g gula)', nameEn: 'Palm sugar syrup', grams: 80, caloriesKcal: 105, carbsG: 26.0, proteinG: 0, fatG: 0, fiberG: 0, sugarG: 20.0, sodiumMg: 3, plateGroup: 'minuman', preparationNote: 'gula cair' },
+  ],
+};
+
 function loadImageElement(src) {
   return new Promise((resolve, reject) => {
     const img = new Image();
@@ -111,19 +146,29 @@ function loadImageElement(src) {
 }
 
 /**
- * Resizes and compresses any uploaded photo or SVG sample into a crisp JPEG/PNG base64 payload
- * (max 1024px edge) so Gemini Vision sees fine food textures quickly and accurately.
+ * Resizes and compresses any uploaded photo or SVG sample into a crisp high-res JPEG payload
+ * (max 1280px edge @ 0.90 quality) so Gemini Interactions sees fine textures & BPOM label numerals.
  */
 export async function prepareImageForAI(imageDataUrl, mimeType = 'image/jpeg') {
   if (typeof document === 'undefined') {
     const base64Data = imageDataUrl.includes(',') ? imageDataUrl.split(',')[1] : imageDataUrl;
-    return { base64Data, mimeType: mimeType || 'image/jpeg' };
+    return {
+      base64Data,
+      mimeType: mimeType || 'image/jpeg',
+      width: 640,
+      height: 640,
+      isLowRes: false,
+    };
   }
 
+  const isSvg = String(imageDataUrl).startsWith('data:image/svg+xml');
   const img = await loadImageElement(imageDataUrl);
-  const maxDim = 1024;
-  let w = img.naturalWidth || img.width || 512;
-  let h = img.naturalHeight || img.height || 512;
+  const origW = img.naturalWidth || img.width || 512;
+  const origH = img.naturalHeight || img.height || 512;
+
+  const maxDim = 1280;
+  let w = origW;
+  let h = origH;
 
   if (w > maxDim || h > maxDim) {
     const scale = maxDim / Math.max(w, h);
@@ -139,58 +184,18 @@ export async function prepareImageForAI(imageDataUrl, mimeType = 'image/jpeg') {
   ctx.fillRect(0, 0, w, h);
   ctx.drawImage(img, 0, 0, w, h);
 
-  const jpegUrl = canvas.toDataURL('image/jpeg', 0.88);
+  const jpegUrl = canvas.toDataURL('image/jpeg', 0.9);
   return {
     base64Data: jpegUrl.split(',')[1] || '',
     mimeType: 'image/jpeg',
+    width: w,
+    height: h,
+    isLowRes: !isSvg && Math.min(origW, origH) < 280,
   };
 }
 
-/**
- * Calls server-side Gemini Vision (/api/analyze-food) for multi-component Indonesian food recognition.
- * Propagates real errors cleanly without faking AI responses.
- */
-export async function analyzeFoodPhotoWithServerAI({
-  imageDataUrl,
-  mimeType = 'image/jpeg',
-  userHint = '',
-  catalog = [],
-  lang = 'id',
-}) {
+function hydrateDishFromAnalysis(parsed, catalog = [], lang = 'id') {
   const isEn = lang === 'en';
-  const prepared = await prepareImageForAI(imageDataUrl, mimeType);
-  const catalogIndex = catalog.map((d) => `${d.id}: ${d.name} (${d.tkpiCode})`).join('\n');
-
-  const response = await fetch('/api/analyze-food', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      imageBase64: prepared.base64Data,
-      mimeType: prepared.mimeType,
-      userHint,
-      lang,
-      catalogIndex,
-    }),
-  });
-
-  const payload = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    throw new Error(
-      payload?.error ||
-        (isEn
-          ? 'Could not reach the AI vision service right now. Please retry or pick from the Food List.'
-          : 'Layanan AI Vision sedang tidak dapat dijangkau. Coba lagi sebentar atau pilih dari Daftar Makanan.')
-    );
-  }
-
-  if (payload.isFoodDetected === false) {
-    return {
-      isFoodDetected: false,
-      notFoodReason: isEn ? payload.notFoodReasonEn : payload.notFoodReasonId,
-    };
-  }
-
-  const parsed = payload.analysis;
   const catalogMatch =
     parsed.matchedCatalogId && parsed.matchedCatalogId !== 'custom'
       ? catalog.find((item) => item.id === parsed.matchedCatalogId)
@@ -198,19 +203,18 @@ export async function analyzeFoodPhotoWithServerAI({
 
   const estimatedGrams = Math.round(parsed.estimatedGrams || catalogMatch?.servingGrams || 300);
 
-  // Build dish combining AI's accurate multi-component estimation with catalog metadata when matched
   const primaryDish = {
     ...(catalogMatch || {}),
     id: catalogMatch ? catalogMatch.id : `ai-scan-${Date.now()}`,
-    tkpiCode: catalogMatch?.tkpiCode || 'AI-FATSECRET',
+    tkpiCode: catalogMatch?.tkpiCode || (parsed.scanType === 'nutrition_label' ? 'BPOM-ING' : 'AI-TKPI'),
     tkpiGroup: catalogMatch?.tkpiGroup || 'A',
     region: catalogMatch?.region || 'Indonesia',
     name: parsed.dishNameId || catalogMatch?.name || 'Hidangan Terdeteksi AI',
     nameEn: parsed.dishNameEn || catalogMatch?.nameEn || parsed.dishNameId || 'AI Detected Meal',
-    subtitle: parsed.subtitleId || catalogMatch?.subtitle || 'Analisis komponen piring oleh Nutrio AI',
-    subtitleEn: parsed.subtitleEn || catalogMatch?.subtitleEn || 'Multi-item AI plate analysis',
-    emoji: catalogMatch?.emoji || '🍽️',
-    category: catalogMatch?.category || 'AI Scan',
+    subtitle: parsed.subtitleId || catalogMatch?.subtitle || 'Analisis presisi komponen oleh Nutrio AI',
+    subtitleEn: parsed.subtitleEn || catalogMatch?.subtitleEn || 'Multi-item AI plate breakdown',
+    emoji: catalogMatch?.emoji || (parsed.scanType === 'nutrition_label' ? '🏷️' : '🍽️'),
+    category: catalogMatch?.category || (parsed.scanType === 'nutrition_label' ? 'Kemasan BPOM' : 'AI Scan'),
     basePrice: catalogMatch?.basePrice ?? 16000,
     basePriceMinor: catalogMatch?.basePriceMinor ?? catalogMatch?.basePrice ?? 16000,
     currencyCode: 'IDR',
@@ -250,10 +254,14 @@ export async function analyzeFoodPhotoWithServerAI({
 
   return {
     isFoodDetected: true,
-    engine: 'gemini-vision',
     confidence: parsed.confidence || 90,
+    scanType: parsed.scanType || 'plate_meal',
+    labelInfo: parsed.labelInfo || null,
+    portionReferenceCue: isEn ? parsed.portionReferenceCueEn : parsed.portionReferenceCueId,
     detectedCues: isEn ? parsed.visualCuesEn || [] : parsed.visualCuesId || [],
     components: parsed.components || [],
+    alternatives: parsed.alternatives || [],
+    accuracyAudit: parsed.accuracyAudit,
     primaryDish,
     estimatedGrams,
     suggestedSwap: isEn ? parsed.suggestedSwapEn : parsed.suggestedSwapId,
@@ -261,52 +269,265 @@ export async function analyzeFoodPhotoWithServerAI({
 }
 
 /**
- * Instant verified FatSecret/TKPI catalog preview for built-in sample cards (no fake AI claim).
+ * Calls server-side Gemini Interactions API (/api/analyze-food) for high-resolution Indonesian food & BPOM label recognition.
+ */
+export async function analyzeFoodPhotoWithServerAI({
+  imageDataUrl,
+  mimeType = 'image/jpeg',
+  userHint = '',
+  scanMode = 'auto',
+  cookingStyle = 'auto',
+  portionSize = 'auto',
+  sweetness = 'auto',
+  catalog = [],
+  lang = 'id',
+}) {
+  const isEn = lang === 'en';
+  const prepared = await prepareImageForAI(imageDataUrl, mimeType);
+  const catalogIndex = catalog.map((d) => `${d.id}: ${d.name} (${d.tkpiCode})`).join('\n');
+
+  const response = await fetch('/api/analyze-food', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      imageBase64: prepared.base64Data,
+      mimeType: prepared.mimeType,
+      userHint,
+      scanMode,
+      cookingStyle,
+      portionSize,
+      sweetness,
+      lang,
+      catalogIndex,
+    }),
+  });
+
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(
+      payload?.error ||
+        (isEn
+          ? 'Could not reach the AI vision service right now. Please retry or pick from the Food List.'
+          : 'Layanan AI Vision sedang tidak dapat dijangkau. Coba lagi sebentar atau pilih dari Daftar Makanan.')
+    );
+  }
+
+  if (payload.isFoodDetected === false) {
+    return {
+      isFoodDetected: false,
+      notFoodReason: isEn ? payload.notFoodReasonEn : payload.notFoodReasonId,
+    };
+  }
+
+  const reconciled = reconcileFullScanAnalysis(payload.analysis, catalog);
+  const hydrated = hydrateDishFromAnalysis(reconciled, catalog, lang);
+
+  return {
+    ...hydrated,
+    engine: payload.engine || 'gemini-interactions',
+    model: payload.model || 'gemini-4-hydrogen',
+    imageQuality: {
+      width: prepared.width,
+      height: prepared.height,
+      isLowRes: prepared.isLowRes,
+    },
+  };
+}
+
+/**
+ * Instant verified FatSecret/TKPI catalog preview for built-in sample cards.
  */
 export function buildSamplePreviewResult(sampleId, catalog = [], lang = 'id') {
   const isEn = lang === 'en';
   const dish = catalog.find((d) => d.id === sampleId) || catalog[0];
   if (!dish) return null;
 
-  const sampleComponentsMap = {
-    'gado-gado': [
-      { nameId: 'Sayuran rebus (kangkung, tauge, kol)', nameEn: 'Steamed greens', grams: 120, caloriesKcal: 42, carbsG: 7.2, proteinG: 2.8, fatG: 0.4, plateGroup: 'sayur' },
-      { nameId: 'Lontong / ketupat', nameEn: 'Rice cake', grams: 80, caloriesKcal: 112, carbsG: 24.5, proteinG: 2.2, fatG: 0.3, plateGroup: 'pokok' },
-      { nameId: 'Tahu & tempe goreng', nameEn: 'Tofu & tempe', grams: 65, caloriesKcal: 118, carbsG: 5.8, proteinG: 8.5, fatG: 6.2, plateGroup: 'lauk' },
-      { nameId: 'Bumbu kacang gurih', nameEn: 'Peanut sauce', grams: 55, caloriesKcal: 118, carbsG: 8.5, proteinG: 3.0, fatG: 5.6, plateGroup: 'bumbu' },
-    ],
-    'ikan-bakar': [
-      { nameId: 'Ikan kembung bakar kecap', nameEn: 'Grilled mackerel', grams: 120, caloriesKcal: 215, carbsG: 3.5, proteinG: 25.5, fatG: 10.6, plateGroup: 'lauk' },
-      { nameId: 'Nasi putih pulen', nameEn: 'Steamed rice', grams: 140, caloriesKcal: 182, carbsG: 40.0, proteinG: 3.8, fatG: 0.4, plateGroup: 'pokok' },
-      { nameId: 'Lalapan timun, kemangi & sambal', nameEn: 'Fresh greens & chili', grams: 50, caloriesKcal: 68, carbsG: 4.5, proteinG: 1.2, fatG: 0.8, plateGroup: 'sayur' },
-    ],
-    'tempe-bowl': [
-      { nameId: 'Nasi merah pulen', nameEn: 'Red rice', grams: 150, caloriesKcal: 175, carbsG: 37.0, proteinG: 3.8, fatG: 1.4, plateGroup: 'pokok' },
-      { nameId: 'Tempe panggang rempah', nameEn: 'Roasted tempe', grams: 90, caloriesKcal: 185, carbsG: 10.2, proteinG: 13.0, fatG: 8.1, plateGroup: 'lauk' },
-      { nameId: 'Lalapan & sambal hijau', nameEn: 'Greens & green chili', grams: 60, caloriesKcal: 70, carbsG: 6.8, proteinG: 2.2, fatG: 2.0, plateGroup: 'sayur' },
-    ],
-    rendang: [
-      { nameId: 'Daging sapi rendang bumbu padang', nameEn: 'Beef rendang', grams: 110, caloriesKcal: 365, carbsG: 7.0, proteinG: 25.0, fatG: 29.8, plateGroup: 'lauk' },
-      { nameId: 'Nasi putih pulen', nameEn: 'Steamed rice', grams: 130, caloriesKcal: 169, carbsG: 29.0, proteinG: 3.5, fatG: 0.4, plateGroup: 'pokok' },
-      { nameId: 'Kuah bumbu santan & sambal', nameEn: 'Coconut spice gravy', grams: 30, caloriesKcal: 51, carbsG: 2.0, proteinG: 0.5, fatG: 1.8, plateGroup: 'bumbu' },
-    ],
-    'kopi-susu-aren': [
-      { nameId: 'Espresso kopi lokal', nameEn: 'Local espresso', grams: 60, caloriesKcal: 5, carbsG: 0.5, proteinG: 0.2, fatG: 0, plateGroup: 'minuman' },
-      { nameId: 'Susu UHT full cream', nameEn: 'Full-cream milk', grams: 180, caloriesKcal: 135, carbsG: 9.5, proteinG: 5.3, fatG: 8.5, plateGroup: 'minuman' },
-      { nameId: 'Sirup gula aren (26 g)', nameEn: 'Palm sugar syrup', grams: 80, caloriesKcal: 105, carbsG: 26.0, proteinG: 0, fatG: 0, plateGroup: 'minuman' },
-    ],
+  const altIdsMap = {
+    'gado-gado': ['pecel', 'urap-sayur', 'sayur-asem'],
+    'ikan-bakar': ['pepes-ikan-mas', 'cakalang-woku', 'ayam-betutu'],
+    'tempe-bowl': ['nasi-merah-komplit', 'tumis-kangkung', 'gado-gado'],
+    rendang: ['nasi-padang', 'rawon', 'soto-betawi'],
+    'kopi-susu-aren': ['es-teh', 'teh-tawar', 'air-kelapa-muda'],
   };
 
+  const alternatives = (altIdsMap[dish.id] || [])
+    .map((id) => catalog.find((c) => c.id === id))
+    .filter(Boolean)
+    .map((c, idx) => ({
+      nameId: c.name,
+      nameEn: c.nameEn || c.name,
+      catalogId: c.id,
+      confidence: 86 - idx * 6,
+      reasonId: c.subtitle,
+      reasonEn: c.subtitleEn || c.subtitle,
+    }));
+
+  const rawComponents = SAMPLE_COMPONENTS_MAP[dish.id] || [
+    {
+      nameId: dish.name,
+      nameEn: dish.nameEn || dish.name,
+      grams: dish.servingGrams || 250,
+      caloriesKcal: dish.caloriesKcal,
+      carbsG: dish.carbsG,
+      proteinG: dish.proteinG,
+      fatG: dish.fatG,
+      saturatedFatG: dish.saturatedFatG,
+      fiberG: dish.fiberG,
+      sugarG: dish.sugarG,
+      sodiumMg: dish.sodiumMg,
+      co2eKg: dish.co2eKg,
+      plateGroup: dish.tkpiGroup === 'K' ? 'minuman' : 'lauk',
+      preparationNote: 'standar',
+    },
+  ];
+
+  const reconciled = reconcileFullScanAnalysis(
+    {
+      scanType: dish.tkpiGroup === 'K' ? 'beverage' : 'plate_meal',
+      matchedCatalogId: dish.id,
+      confidence: 97,
+      dishNameId: dish.name,
+      dishNameEn: dish.nameEn || dish.name,
+      subtitleId: dish.subtitle,
+      subtitleEn: dish.subtitleEn || dish.subtitle,
+      servingLabelId: dish.servingLabel,
+      servingLabelEn: dish.servingLabelEn || dish.servingLabel,
+      portionReferenceCueId: isEn ? 'Verified 1 standard serving TKPI' : 'Acuan 1 porsi standar TKPI Kemenkes RI',
+      portionReferenceCueEn: 'Calibrated to 1 standard Indonesian TKPI serving',
+      estimatedGrams: dish.servingGrams || 300,
+      components: rawComponents,
+      alternatives,
+      caloriesKcal: dish.caloriesKcal,
+      carbsG: dish.carbsG,
+      proteinG: dish.proteinG,
+      fatG: dish.fatG,
+      saturatedFatG: dish.saturatedFatG,
+      fiberG: dish.fiberG,
+      sugarG: dish.sugarG,
+      sodiumMg: dish.sodiumMg,
+      calciumMg: dish.calciumMg,
+      ironMg: dish.ironMg,
+      vitaminCMg: dish.vitaminCMg,
+      co2eKg: dish.co2eKg,
+      waterFootprintL: dish.waterFootprintL,
+      flwRiskPct: dish.flwRiskPct,
+      plantProteinRatio: dish.plantProteinRatio,
+      localFarmerPct: dish.localFarmerPct,
+      friendlyTipId: dish.recommendation,
+      friendlyTipEn: dish.recommendationEn || dish.recommendation,
+    },
+    catalog
+  );
+
+  const hydrated = hydrateDishFromAnalysis(reconciled, catalog, lang);
   return {
-    isFoodDetected: true,
+    ...hydrated,
     engine: 'sample-verified',
-    confidence: 98,
+    model: 'TKPI-2026',
     detectedCues: isEn
-      ? ['Verified FatSecret & TKPI sample breakdown', 'Adjust portions or toggle items below']
-      : ['Contoh terverifikasi standar FatSecret & TKPI', 'Ubah porsi atau centang komponen di bawah'],
-    components: sampleComponentsMap[dish.id] || [],
-    primaryDish: dish,
-    estimatedGrams: dish.servingGrams || 300,
-    suggestedSwap: isEn ? dish.recommendationEn : dish.recommendation,
+      ? ['Verified FatSecret & TKPI breakdown', 'Tap -15g/+15g or add side items below']
+      : ['Rincian terverifikasi FatSecret & TKPI', 'Ubah gram (-15g/+15g) atau tambah lauk di bawah'],
+  };
+}
+
+/**
+ * Builds an editable scan result from a manual Indonesian dish query or EAN-13 barcode lookup.
+ */
+export function buildManualLookupResult(rawQuery, catalog = [], lang = 'id') {
+  const isEn = lang === 'en';
+  const lookup = lookupFoodByQueryOrBarcode(rawQuery, catalog);
+
+  if (lookup.match) {
+    const sampleStyle = buildSamplePreviewResult(lookup.match.id, catalog, lang);
+    return {
+      ...sampleStyle,
+      engine: lookup.matchType === 'barcode' ? 'barcode-tkpi' : 'catalog-lookup',
+      alternatives: (lookup.alternatives || []).slice(0, 3).map((alt, i) => ({
+        nameId: alt.name,
+        nameEn: alt.nameEn || alt.name,
+        catalogId: alt.id,
+        confidence: 82 - i * 6,
+        reasonId: alt.subtitle,
+        reasonEn: alt.subtitleEn || alt.subtitle,
+      })),
+      detectedCues: isEn
+        ? [
+            lookup.matchType === 'barcode'
+              ? `Matched EAN-13 barcode ${lookup.barcode}`
+              : `Matched TKPI ${lookup.match.tkpiCode}`,
+            'Adjust component grams or toggle items below',
+          ]
+        : [
+            lookup.matchType === 'barcode'
+              ? `Cocok kode batang EAN-13 ${lookup.barcode}`
+              : `Cocok kode ${lookup.match.tkpiCode}`,
+            'Ubah gram tiap komponen atau tambah lauk pendamping',
+          ],
+    };
+  }
+
+  const label = String(rawQuery || '').trim();
+  const reconciled = reconcileFullScanAnalysis(
+    {
+      scanType: 'plate_meal',
+      matchedCatalogId: 'custom',
+      confidence: 82,
+      dishNameId: label,
+      dishNameEn: label,
+      subtitleId: 'Estimasi porsi standar Nusantara (sesuaikan komponen di bawah)',
+      subtitleEn: 'Standard Indonesian serving template (adjust items below)',
+      servingLabelId: '1 porsi (280 g)',
+      servingLabelEn: '1 serving (280 g)',
+      portionReferenceCueId: 'Estimasi manual awal 280 g (silakan ubah gram atau tambah nasi/lauk).',
+      portionReferenceCueEn: 'Manual baseline 280 g (edit grams or add rice/sides below).',
+      estimatedGrams: 280,
+      components: [
+        {
+          nameId: `${label} (Porsi Utama)`,
+          nameEn: `${label} (Main Portion)`,
+          grams: 180,
+          caloriesKcal: 265,
+          carbsG: 28,
+          proteinG: 14,
+          fatG: 10.5,
+          fiberG: 3.5,
+          sugarG: 3.5,
+          sodiumMg: 460,
+          plateGroup: 'lauk',
+          preparationNote: 'standar',
+        },
+        {
+          nameId: 'Nasi putih (pelengkap opsional)',
+          nameEn: 'Steamed white rice (optional)',
+          grams: 100,
+          caloriesKcal: 130,
+          carbsG: 28.6,
+          proteinG: 2.7,
+          fatG: 0.3,
+          fiberG: 0.4,
+          sugarG: 0.1,
+          sodiumMg: 2,
+          plateGroup: 'pokok',
+          preparationNote: 'kukus',
+        },
+      ],
+      alternatives: (lookup.alternatives || []).slice(0, 3).map((alt, i) => ({
+        nameId: alt.name,
+        nameEn: alt.nameEn || alt.name,
+        catalogId: alt.id,
+        confidence: 78 - i * 6,
+        reasonId: alt.subtitle,
+        reasonEn: alt.subtitleEn || alt.subtitle,
+      })),
+      friendlyTipId: 'Gunakan tombol -15g/+15g atau "+ Tambah Komponen" untuk menyesuaikan isi piringmu.',
+      friendlyTipEn: 'Use -15g/+15g or "+ Add Item" below to tailor this meal to your exact plate.',
+    },
+    catalog
+  );
+
+  return {
+    ...hydrateDishFromAnalysis(reconciled, catalog, lang),
+    engine: 'manual-custom',
+    model: 'TKPI-2026',
   };
 }

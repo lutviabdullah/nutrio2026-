@@ -3,6 +3,7 @@ import {
   ArrowRight,
   Camera,
   Check,
+  Droplets,
   Leaf,
   Plus,
   RotateCcw,
@@ -14,7 +15,24 @@ import { MEAL_SLOTS } from '../utils/fatSecretCalc';
 import { GGL_DAILY_LIMITS } from '../data/kemenkesCurriculum';
 import { RELATABLE_INDONESIA_CHALLENGES, evaluateRelatableChallenge } from '../data/esgRelatable';
 import IsiPiringkuPlate from './IsiPiringkuPlate';
-import { CalorieRing, HappyPlateIllustration, NutriGradeBadge } from './NutrioMascot';
+import { CalorieRing, HappyPlateIllustration, NutriGradeBadge, PiriCompanion } from './NutrioMascot';
+
+const PIRI_TIPS = {
+  id: [
+    'Isi Piringku Kemenkes: isi 1/3 makanan pokok, 1/3 sayur, 1/6 lauk, dan 1/6 buah di setiap makan utama.',
+    'Patokan G4 G1 L5: maksimal 50 g Gula (4 sdm), 5 g Garam / 2.000 mg Na (1 sdt), dan 67 g Lemak (5 sdm) per hari.',
+    'Tempe, tahu & ikan kembung lokal meraih skor ESG tinggi karena emisi karbonnya jauh lebih hemat daripada daging merah.',
+    'Minum 8 gelas (2L) air putih per hari membantu metabolisme dan mencegah kelelahan ringan.',
+    'Ambil porsi pas dan habiskan tanpa sisa untuk memangkas jejak limbah makanan Bappenas FLW 2045.',
+  ],
+  en: [
+    'Isi Piringku: aim for 1/3 staples, 1/3 vegetables, 1/6 protein, and 1/6 fruit at every main meal.',
+    'Kemenkes G4 G1 L5 cap: max 50 g sugar (4 tbsp), 5 g salt / 2,000 mg Na (1 tsp), and 67 g fat (5 tbsp) daily.',
+    'Local tempe, tofu, and mackerel score higher on ESG because their carbon footprint is far lower than red meat.',
+    'Drinking 8 glasses (2L) of plain water daily keeps hydration steady and reduces sugary drink cravings.',
+    'Pick right-sized portions with zero leftovers to help cut Indonesia’s household food waste.',
+  ],
+};
 
 const SLOT_STYLE = {
   butter: {
@@ -69,6 +87,8 @@ export default function HomeDashboard({
   habits = [],
   activeChallenges = [],
   challengeStepChecks = {},
+  waterCups = 4,
+  onSetWaterCups,
   onRemoveEntry,
   onResetToday,
   onLogCustomPlate,
@@ -77,6 +97,41 @@ export default function HomeDashboard({
 }) {
   const isEn = lang === 'en';
   const [plateOpen, setPlateOpen] = useState(false);
+  const [tipIndex, setTipIndex] = useState(0);
+  const [customTipActive, setCustomTipActive] = useState(false);
+
+  const isOverGgl =
+    dailySummary.sugarPct > 100 || dailySummary.sodiumPct > 100 || dailySummary.fatPct > 100;
+
+  const piriState = useMemo(() => {
+    const tips = isEn ? PIRI_TIPS.en : PIRI_TIPS.id;
+    const mood = isOverGgl ? 'nudge' : waterCups >= 8 ? 'hydrated' : 'happy';
+    if (customTipActive) {
+      return { mood, text: tips[tipIndex % tips.length] };
+    }
+    if (isOverGgl) {
+      return {
+        mood: 'nudge',
+        text: isEn
+          ? 'Heads up: sugar, sodium, or fat passed the G4 G1 L5 cap. Balance your next meal with greens & water.'
+          : 'Ups, gula, natrium, atau lemak hari ini melewati batas G4 G1 L5. Imbangi dengan sayur & air putih ya!',
+      };
+    }
+    if (waterCups >= 8) {
+      return {
+        mood: 'hydrated',
+        text: isEn
+          ? 'Awesome! 8/8 glasses of plain water achieved today while keeping G4 G1 L5 balanced!'
+          : 'Hore! Target 8/8 gelas air putih hari ini tercapai & G4 G1 L5 tetap terjaga!',
+      };
+    }
+    return {
+      mood: 'happy',
+      text: isEn
+        ? 'Your balanced plate & G4 G1 L5 limits look great today. Tap Piri anytime for Kemenkes 2026 tips!'
+        : 'Pola makan seimbang & batas G4 G1 L5 aman terjaga! Ketuk Piri untuk tips Gizi & ESG harian.',
+    };
+  }, [isEn, isOverGgl, waterCups, customTipActive, tipIndex]);
 
   const joinedChallengePreviews = useMemo(() => {
     return RELATABLE_INDONESIA_CHALLENGES.filter((ch) => activeChallenges.includes(ch.id))
@@ -128,6 +183,18 @@ export default function HomeDashboard({
 
   return (
     <div className="space-y-6">
+      {/* Interactive Piri Companion */}
+      <PiriCompanion
+        mood={piriState.mood}
+        message={piriState.text}
+        onTap={() => {
+          setCustomTipActive(true);
+          setTipIndex((i) => i + 1);
+        }}
+        tapHint={isEn ? 'Next tip' : 'Ketuk Piri!'}
+        badgeLabel="Piri · Eco-Nutri Buddy"
+      />
+
       {/* Greeting & Quick Action Strip */}
       <section className="flex flex-col gap-4 rounded-3xl border border-line bg-surface p-5 shadow-xs sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0">
@@ -400,6 +467,57 @@ export default function HomeDashboard({
               </div>
             )}
           </div>
+        </div>
+      </section>
+
+      {/* 8-Cup Daily Hydration Tracker (Kemenkes Isi Piringku) */}
+      <section aria-label={isEn ? 'Daily hydration tracker' : 'Pemantau hidrasi 8 gelas'} className="rounded-3xl border border-line bg-surface p-5 shadow-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-3.5">
+          <div className="flex items-center gap-2.5">
+            <span className="w-9 h-9 rounded-2xl bg-sky-bg border border-sky-border text-sky-ink flex items-center justify-center shrink-0">
+              <Droplets size={18} aria-hidden="true" />
+            </span>
+            <div>
+              <h3 className="font-display text-base font-bold text-ink">
+                {isEn ? '8-Cup Water Hydration Goal' : 'Target 8 Gelas Air Putih Harian'}
+              </h3>
+              <p className="text-xs text-ink-muted">
+                {isEn
+                  ? 'Tap cups as you drink (1 cup = ~250 ml under Isi Piringku)'
+                  : 'Ketuk gelas setiap kali minum (1 gelas = ~250 ml anjuran Isi Piringku)'}
+              </p>
+            </div>
+          </div>
+          <span className="px-3 py-1 rounded-full bg-sky-bg border border-sky-border font-mono text-xs font-bold text-sky-ink tabular-nums">
+            {waterCups}/8 ({waterCups * 250} ml)
+          </span>
+        </div>
+
+        <div className="grid grid-cols-4 sm:grid-cols-8 gap-2">
+          {Array.from({ length: 8 }).map((_, idx) => {
+            const filled = idx < waterCups;
+            const targetVal = idx + 1 === waterCups ? idx : idx + 1;
+            return (
+              <button
+                key={idx}
+                type="button"
+                aria-pressed={filled}
+                aria-label={isEn ? `Water glass ${idx + 1} of 8` : `Gelas air ${idx + 1} dari 8`}
+                onClick={() => {
+                  setCustomTipActive(false);
+                  onSetWaterCups?.(targetVal);
+                }}
+                className={`min-h-[48px] rounded-2xl border flex flex-col items-center justify-center gap-0.5 text-xs font-bold transition-colors ${
+                  filled
+                    ? 'bg-sky-accent text-white border-sky-accent shadow-2xs'
+                    : 'bg-cream text-ink-muted border-line hover:border-sky-border hover:text-sky-ink'
+                }`}
+              >
+                <Droplets size={15} aria-hidden="true" />
+                <span className="font-mono tabular-nums">{idx + 1}</span>
+              </button>
+            );
+          })}
         </div>
       </section>
 

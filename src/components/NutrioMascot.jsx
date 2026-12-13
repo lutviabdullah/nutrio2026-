@@ -1,3 +1,6 @@
+import { useState } from 'react';
+import { Sparkles } from 'lucide-react';
+
 // Whimsical Minimalist Pastel SVG Illustrations & Data Rings for Nutrio
 
 export function NutrioLogoMark({ size = 38, className = '' }) {
@@ -130,5 +133,151 @@ export function NutriGradeBadge({ grade = 'A', compact = false }) {
       <span className="font-mono font-bold">{grade}</span>
       <span>Nutri Level</span>
     </span>
+  );
+}
+
+export function PiriCompanion({
+  mood = 'happy',
+  message = '',
+  onTap,
+  tapHint = 'Ketuk Piri!',
+  badgeLabel = 'Piri · Eco-Nutri Buddy',
+}) {
+  const [squish, setSquish] = useState(false);
+
+  const handlePress = () => {
+    setSquish(true);
+    window.setTimeout(() => setSquish(false), 360);
+    if (onTap) onTap();
+  };
+
+  const leafFill =
+    mood === 'nudge' ? '#DC6B35' : mood === 'hydrated' ? '#167EB3' : '#1E8857';
+  const cheekFill =
+    mood === 'nudge' ? '#FACBB0' : mood === 'hydrated' ? '#B0DCF7' : '#F6B9CD';
+  const cardTone =
+    mood === 'nudge'
+      ? 'bg-peach-bg/45 border-peach-border'
+      : mood === 'hydrated'
+        ? 'bg-sky-bg/45 border-sky-border'
+        : 'bg-surface border-line';
+
+  return (
+    <div className={`rounded-3xl border p-3.5 sm:p-4 flex items-center gap-3.5 shadow-xs ${cardTone}`}>
+      <button
+        type="button"
+        onClick={handlePress}
+        aria-label={`${badgeLabel}: ${message}. ${tapHint}`}
+        className={`relative shrink-0 w-[68px] h-[68px] rounded-2xl bg-cream border border-line flex items-center justify-center transition-transform ${
+          squish ? 'scale-90' : 'hover:scale-[1.03]'
+        }`}
+      >
+        <svg viewBox="0 0 120 120" className="w-14 h-14 piri-float overflow-visible" aria-hidden="true">
+          <defs>
+            <radialGradient id="piriCeramicBowl" cx="38%" cy="30%" r="68%">
+              <stop offset="0%" stopColor="#FFFFFF" />
+              <stop offset="65%" stopColor="#F6F3EC" />
+              <stop offset="100%" stopColor="#E4DDD0" />
+            </radialGradient>
+            <linearGradient id="piriBowlRim" x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stopColor="#8FC1A9" />
+              <stop offset="50%" stopColor="#1E8857" />
+              <stop offset="100%" stopColor="#8FC1A9" />
+            </linearGradient>
+          </defs>
+
+          <ellipse cx="60" cy="108" rx="30" ry="5" fill="#D6CEBE" opacity="0.65" />
+
+          {/* Botanical Sprout */}
+          <g className="piri-leaf">
+            <path d="M60 35 C60 22, 60 17, 60 15" stroke="#135437" strokeWidth="3.2" strokeLinecap="round" />
+            <path d="M60 21 C47 12, 37 18, 42 27 C46 33, 56 28, 60 21 Z" fill={leafFill} />
+            <path d="M60 18 C73 9, 84 15, 79 24 C75 30, 64 25, 60 18 Z" fill="#69C996" />
+          </g>
+
+          {/* Rice Mound */}
+          <path d="M30 52 C30 35, 90 35, 90 52 Z" fill="#FFFFFF" stroke="#E4DDD0" strokeWidth="1.5" />
+
+          {/* Ceramic Bowl */}
+          <path
+            d="M22 52 H98 C98 83, 82 97, 60 97 C38 97, 22 83, 22 52 Z"
+            fill="url(#piriCeramicBowl)"
+            stroke="#FFFFFF"
+            strokeWidth="2"
+          />
+          <rect x="21" y="50" width="78" height="7" rx="3.5" fill="url(#piriBowlRim)" />
+          <path d="M44 96 H76 L73 103 H47 Z" fill="#EAE4D8" stroke="#FFFFFF" strokeWidth="1.2" />
+
+          {/* Pastel Cheeks */}
+          <ellipse cx="38" cy="74" rx="6.5" ry="4" fill={cheekFill} opacity="0.85" />
+          <ellipse cx="82" cy="74" rx="6.5" ry="4" fill={cheekFill} opacity="0.85" />
+
+          {mood === 'nudge' ? (
+            <>
+              <circle cx="46" cy="68" r="4.3" fill="#1F2925" />
+              <circle cx="44.8" cy="66.5" r="1.4" fill="#FFFFFF" />
+              <circle cx="74" cy="68" r="4.3" fill="#1F2925" />
+              <circle cx="72.8" cy="66.5" r="1.4" fill="#FFFFFF" />
+              <path
+                d="M54 81 Q57 78 60 81 Q63 84 66 81"
+                fill="none"
+                stroke="#1F2925"
+                strokeWidth="2.4"
+                strokeLinecap="round"
+              />
+            </>
+          ) : mood === 'hydrated' ? (
+            <>
+              <path d="M40 69 Q46 62 52 69" fill="none" stroke="#1F2925" strokeWidth="2.8" strokeLinecap="round" />
+              <path d="M68 69 Q74 62 80 69" fill="none" stroke="#1F2925" strokeWidth="2.8" strokeLinecap="round" />
+              <path d="M52 78 Q60 87 68 78 Z" fill="#1E8857" />
+              <path d="M98 30 C98 30, 104 38, 104 42 A6 6 0 1 1 92 42 C92 38, 98 30, 98 30 Z" fill="#167EB3" />
+            </>
+          ) : (
+            <>
+              <g className="piri-blink">
+                <circle cx="46" cy="68" r="4" fill="#1F2925" />
+                <circle cx="44.8" cy="66.6" r="1.3" fill="#FFFFFF" />
+                <circle cx="74" cy="68" r="4" fill="#1F2925" />
+                <circle cx="72.8" cy="66.6" r="1.3" fill="#FFFFFF" />
+              </g>
+              <path
+                d="M53 78 Q56.5 82 60 78 Q63.5 82 67 78"
+                fill="none"
+                stroke="#1F2925"
+                strokeWidth="2.4"
+                strokeLinecap="round"
+              />
+            </>
+          )}
+
+          {mood === 'scanning' && (
+            <g className="animate-pulse">
+              <circle cx="78" cy="72" r="14" fill="#E6F6ED" fillOpacity="0.75" stroke="#1E8857" strokeWidth="3" />
+              <line x1="88" y1="82" x2="100" y2="94" stroke="#1E8857" strokeWidth="4" strokeLinecap="round" />
+            </g>
+          )}
+        </svg>
+      </button>
+
+      <div className="flex-1 min-w-0">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-0.5">
+          <span className="inline-flex items-center gap-1 text-[11px] font-bold tracking-wide uppercase text-matcha-ink">
+            <Sparkles size={13} aria-hidden="true" />
+            <span>{badgeLabel}</span>
+          </span>
+          {onTap && (
+            <button
+              type="button"
+              onClick={handlePress}
+              className="text-[11px] font-bold text-ink-soft underline decoration-dotted hover:text-ink py-0.5 px-1.5 rounded-lg"
+            >
+              {tapHint}
+            </button>
+          )}
+        </div>
+        <p className="text-xs sm:text-sm font-semibold text-ink leading-snug">{message}</p>
+      </div>
+    </div>
   );
 }
