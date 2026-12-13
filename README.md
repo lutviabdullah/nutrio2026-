@@ -1,6 +1,6 @@
 <div align="center">
 
-# 🌱 Nutrio Kemenkes 2026 & ESG Indonesia 🥗
+# 🌱 Nutrio Use Curriculum Kemenkes & ESG Indonesia 🥗
 
 ### *Eat balanced, love the planet — made visual, friendly, and practical for everyday Indonesia* 🇮🇩✨
 
