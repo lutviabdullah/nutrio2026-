@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import {
   Camera,
   Cloud,
@@ -45,6 +45,7 @@ const STORAGE_KEYS = {
   journal: 'nutrio_2026_journal_v3',
   profile: 'nutrio_2026_profile_v2',
   habits: 'nutrio_2026_habits_v2',
+  water: 'nutrio_2026_water_v1',
   challenges: 'nutrio_2026_relatable_challenges_v1',
   lang: 'nutrio_2026_lang_v1',
 };
@@ -155,6 +156,10 @@ function getDefaultMealSlotByHour() {
 }
 
 export default function App() {
+  const authNameId = useId();
+  const authEmailId = useId();
+  const authPassId = useId();
+
   const [lang, setLang] = useState(() => {
     const saved = readJsonStorage(STORAGE_KEYS.lang, 'id');
     return saved === 'en' ? 'en' : 'id';
@@ -176,7 +181,7 @@ export default function App() {
   // Navigation state: 'home' | 'catalog' | 'scan' | 'esg' | 'profile'
   const [activePage, setActivePage] = useState('home');
   const [selectedEsgMenuId, setSelectedEsgMenuId] = useState('gado-gado');
-  const [compareEsgMenuId, setCompareEsgMenuId] = useState('rendang-sapi');
+  const [compareEsgMenuId, setCompareEsgMenuId] = useState('rendang');
 
   // Persisted daily journal
   const [journal, setJournal] = useState(() => {
@@ -200,7 +205,7 @@ export default function App() {
     ...readJsonStorage(STORAGE_KEYS.profile, {}),
   }));
 
-  // Persisted daily habits
+  // Persisted daily habits & 8-cup water hydration
   const [habits, setHabits] = useState(() => {
     const today = getJakartaDayId();
     const saved = readJsonStorage(STORAGE_KEYS.habits, null);
@@ -208,6 +213,15 @@ export default function App() {
       return saved.items;
     }
     return DEFAULT_ECO_HABITS;
+  });
+
+  const [waterCups, setWaterCups] = useState(() => {
+    const today = getJakartaDayId();
+    const saved = readJsonStorage(STORAGE_KEYS.water, null);
+    if (saved && saved.dayId === today && Number.isFinite(Number(saved.cups))) {
+      return Math.max(0, Math.min(8, Number(saved.cups)));
+    }
+    return 5;
   });
 
   // Persisted relatable ESG challenges + step checkmarks
@@ -239,10 +253,11 @@ export default function App() {
   const [authBusy, setAuthBusy] = useState(false);
   const [authError, setAuthError] = useState('');
 
-  // Sync document title
+  // Sync document title and HTML lang attribute
   useEffect(() => {
     document.title = copy.pageTitles[activePage] || copy.pageTitles.home;
-  }, [activePage, copy]);
+    document.documentElement.lang = lang;
+  }, [activePage, copy, lang]);
 
   // Persist local state
   useEffect(() => {
@@ -252,6 +267,17 @@ export default function App() {
       // ignore storage quota errors
     }
   }, [lang]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        STORAGE_KEYS.water,
+        JSON.stringify({ dayId: getJakartaDayId(), cups: waterCups })
+      );
+    } catch {
+      // ignore
+    }
+  }, [waterCups]);
 
   useEffect(() => {
     try {
@@ -466,8 +492,21 @@ export default function App() {
   };
 
   const handleToggleHabit = (habitId) => {
+    const currentHabit = habits.find((h) => h.id === habitId);
+    const nextDone = currentHabit ? !currentHabit.done : true;
     setHabits((prev) =>
-      prev.map((h) => (h.id === habitId ? { ...h, done: !h.done } : h))
+      prev.map((h) => (h.id === habitId ? { ...h, done: nextDone } : h))
+    );
+    if (habitId === 'air') {
+      setWaterCups((cups) => (nextDone ? Math.max(8, cups) : Math.min(cups, 7)));
+    }
+  };
+
+  const handleSetWaterCups = (cups) => {
+    const safeCups = Math.max(0, Math.min(12, Number(cups) || 0));
+    setWaterCups(safeCups);
+    setHabits((prev) =>
+      prev.map((h) => (h.id === 'air' ? { ...h, done: safeCups >= 8 } : h))
     );
   };
 
@@ -508,8 +547,11 @@ export default function App() {
     }
   };
 
-  const handleOpenEsgSwap = (foodId) => {
-    if (foodId) setSelectedEsgMenuId(foodId);
+  const handleOpenEsgSwap = (foodOrId) => {
+    const foodId = typeof foodOrId === 'string' ? foodOrId : foodOrId?.id;
+    if (foodId && menuList.some((m) => m.id === foodId)) {
+      setSelectedEsgMenuId(foodId);
+    }
     setActivePage('esg');
   };
 
@@ -774,6 +816,8 @@ export default function App() {
                 personalAKG={personalAKG}
                 journal={journal}
                 habits={habits}
+                waterCups={waterCups}
+                onSetWaterCups={handleSetWaterCups}
                 activeChallenges={challengeState.activeIds}
                 challengeStepChecks={challengeState.stepChecks}
                 onRemoveEntry={handleRemoveEntry}
@@ -962,45 +1006,51 @@ export default function App() {
             <form onSubmit={handleAuthSubmit} className="space-y-3">
               {authMode === 'signup' && (
                 <div>
-                  <label className="block text-xs font-semibold text-ink">
+                  <label htmlFor={authNameId} className="block text-xs font-semibold text-ink">
                     {copy.auth.nameLabel}
                   </label>
                   <input
+                    id={authNameId}
                     type="text"
+                    autoComplete="name"
                     value={authName}
                     onChange={(e) => setAuthName(e.target.value)}
                     placeholder={copy.auth.namePlaceholder}
-                    className="mt-1 w-full rounded-xl border border-line bg-cream/60 px-3 py-2 text-sm text-ink"
+                    className="mt-1 w-full rounded-xl border border-line bg-cream/60 px-3 py-2 text-base sm:text-sm text-ink"
                     required
                   />
                 </div>
               )}
 
               <div>
-                <label className="block text-xs font-semibold text-ink">
+                <label htmlFor={authEmailId} className="block text-xs font-semibold text-ink">
                   {copy.auth.emailLabel}
                 </label>
                 <input
+                  id={authEmailId}
                   type="email"
+                  autoComplete="email"
                   value={authEmail}
                   onChange={(e) => setAuthEmail(e.target.value)}
                   placeholder={copy.auth.emailPlaceholder}
-                  className="mt-1 w-full rounded-xl border border-line bg-cream/60 px-3 py-2 text-sm text-ink"
+                  className="mt-1 w-full rounded-xl border border-line bg-cream/60 px-3 py-2 text-base sm:text-sm text-ink"
                   required
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-ink">
+                <label htmlFor={authPassId} className="block text-xs font-semibold text-ink">
                   {copy.auth.passLabel}
                 </label>
                 <input
+                  id={authPassId}
                   type="password"
+                  autoComplete={authMode === 'signup' ? 'new-password' : 'current-password'}
                   value={authPassword}
                   onChange={(e) => setAuthPassword(e.target.value)}
                   placeholder={copy.auth.passPlaceholder}
                   minLength={6}
-                  className="mt-1 w-full rounded-xl border border-line bg-cream/60 px-3 py-2 text-sm text-ink"
+                  className="mt-1 w-full rounded-xl border border-line bg-cream/60 px-3 py-2 text-base sm:text-sm text-ink"
                   required
                 />
               </div>

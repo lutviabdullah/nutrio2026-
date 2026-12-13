@@ -1,15 +1,21 @@
 import express from 'express';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { GoogleGenAI, Type } from '@google/genai';
+import { GoogleGenAI } from '@google/genai';
+import { indonesianMenuCatalog } from './src/data/foodCatalog.js';
+import {
+  buildTkpiReferencePrompt,
+  reconcileFullScanAnalysis,
+} from './src/utils/nutritionScanEngine.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT || 3000);
 const IS_PROD = process.env.NODE_ENV === 'production';
+const SCAN_MODEL = (process.env.GEMINI_SCAN_MODEL || 'gemini-4-hydrogen').trim();
 
-const VALID_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
+const VALID_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/heic', 'image/heif']);
 
 function getGeminiClient() {
   const apiKey = (process.env.GEMINI_API_KEY || '').trim();
@@ -24,134 +30,180 @@ function getGeminiClient() {
   });
 }
 
-const FOOD_ANALYSIS_SCHEMA = {
-  type: Type.OBJECT,
+const FOOD_ANALYSIS_JSON_SCHEMA = {
+  type: 'object',
   properties: {
     isFoodDetected: {
-      type: Type.BOOLEAN,
-      description: 'True if the image clearly contains food, snacks, or beverages.',
+      type: 'boolean',
+      description: 'True if the image clearly contains food, snacks, beverages, or a packaged food nutrition label.',
+    },
+    scanType: {
+      type: 'string',
+      enum: ['plate_meal', 'nutrition_label', 'beverage'],
+      description: 'Classify whether this is a plated meal, beverage cup/bottle, or packaged BPOM nutrition facts panel.',
     },
     notFoodReasonId: {
-      type: Type.STRING,
-      description: 'Friendly Indonesian explanation if no food is visible.',
+      type: 'string',
+      description: 'Friendly Indonesian explanation if no food or nutrition label is visible.',
     },
     notFoodReasonEn: {
-      type: Type.STRING,
-      description: 'Friendly English explanation if no food is visible.',
+      type: 'string',
+      description: 'Friendly English explanation if no food or nutrition label is visible.',
     },
     matchedCatalogId: {
-      type: Type.STRING,
-      description: 'Closest catalog ID from the provided list if it matches well, otherwise "custom".',
+      type: 'string',
+      description: 'Closest catalog ID from the provided list if it matches a single menu accurately, otherwise "custom".',
     },
     confidence: {
-      type: Type.INTEGER,
-      description: 'Confidence score from 0 to 100.',
+      type: 'integer',
+      description: 'Confidence score from 30 to 99 reflecting visual clarity and occlusion.',
     },
     dishNameId: {
-      type: Type.STRING,
-      description: 'Clear Indonesian dish name (e.g. Nasi Putih, Ayam Goreng & Sayur Bayam).',
+      type: 'string',
+      description: 'Clear Indonesian dish or product name (e.g. Nasi Putih, Ayam Goreng & Sayur Bayam).',
     },
     dishNameEn: {
-      type: Type.STRING,
-      description: 'Clear English dish name.',
+      type: 'string',
+      description: 'Clear English dish or product name.',
     },
     subtitleId: {
-      type: Type.STRING,
-      description: 'Short Indonesian list of visible ingredients/cooking method.',
+      type: 'string',
+      description: 'Short Indonesian summary of visible items and cooking methods.',
     },
     subtitleEn: {
-      type: Type.STRING,
-      description: 'Short English list of visible ingredients/cooking method.',
+      type: 'string',
+      description: 'Short English summary of visible items and cooking methods.',
     },
     servingLabelId: {
-      type: Type.STRING,
+      type: 'string',
       description: 'Indonesian serving description e.g. 1 piring sedang (340 g).',
     },
     servingLabelEn: {
-      type: Type.STRING,
+      type: 'string',
       description: 'English serving description e.g. 1 medium plate (340 g).',
     },
-    estimatedGrams: {
-      type: Type.NUMBER,
-      description: 'Estimated total edible weight in grams.',
+    portionReferenceCueId: {
+      type: 'string',
+      description: 'Visual reference used to calibrate grams (e.g. diameter piring makan 24 cm, 1,5 centong nasi).',
     },
-    components: {
-      type: Type.ARRAY,
-      description: 'Individual food items spotted on the plate or glass.',
-      items: {
-        type: Type.OBJECT,
-        properties: {
-          nameId: { type: Type.STRING },
-          nameEn: { type: Type.STRING },
-          grams: { type: Type.NUMBER },
-          caloriesKcal: { type: Type.NUMBER },
-          carbsG: { type: Type.NUMBER },
-          proteinG: { type: Type.NUMBER },
-          fatG: { type: Type.NUMBER },
-          fiberG: { type: Type.NUMBER },
-          sugarG: { type: Type.NUMBER },
-          sodiumMg: { type: Type.NUMBER },
-          plateGroup: {
-            type: Type.STRING,
-            description: 'One of: pokok, sayur, lauk, buah, minuman, bumbu',
-          },
-        },
-        required: ['nameId', 'grams', 'caloriesKcal', 'carbsG', 'proteinG', 'fatG'],
+    portionReferenceCueEn: {
+      type: 'string',
+      description: 'English explanation of visual reference object used to estimate grams.',
+    },
+    estimatedGrams: {
+      type: 'number',
+      description: 'Total estimated edible weight in grams or ml.',
+    },
+    labelInfo: {
+      type: 'object',
+      description: 'Only populate when scanType is nutrition_label from BPOM Informasi Nilai Gizi.',
+      properties: {
+        productName: { type: 'string' },
+        servingsPerPack: { type: 'number' },
+        servingSizeG: { type: 'number' },
       },
     },
-    caloriesKcal: { type: Type.NUMBER },
-    carbsG: { type: Type.NUMBER },
-    proteinG: { type: Type.NUMBER },
-    fatG: { type: Type.NUMBER },
-    saturatedFatG: { type: Type.NUMBER },
-    fiberG: { type: Type.NUMBER },
-    sugarG: { type: Type.NUMBER },
-    sodiumMg: { type: Type.NUMBER },
-    calciumMg: { type: Type.NUMBER },
-    ironMg: { type: Type.NUMBER },
-    vitaminCMg: { type: Type.NUMBER },
+    components: {
+      type: 'array',
+      description: 'Distinct edible items visible on the plate, bowl, or beverage.',
+      items: {
+        type: 'object',
+        properties: {
+          nameId: { type: 'string' },
+          nameEn: { type: 'string' },
+          grams: { type: 'number' },
+          caloriesKcal: { type: 'number' },
+          carbsG: { type: 'number' },
+          proteinG: { type: 'number' },
+          fatG: { type: 'number' },
+          saturatedFatG: { type: 'number' },
+          fiberG: { type: 'number' },
+          sugarG: { type: 'number' },
+          sodiumMg: { type: 'number' },
+          co2eKg: { type: 'number' },
+          plateGroup: {
+            type: 'string',
+            enum: ['pokok', 'sayur', 'lauk', 'buah', 'minuman', 'bumbu'],
+          },
+          preparationNote: {
+            type: 'string',
+            description: 'Short cooking note: goreng, kukus, bakar, rebus, santan, tumis, or gula cair.',
+          },
+          confidence: { type: 'integer' },
+        },
+        required: ['nameId', 'grams', 'caloriesKcal', 'carbsG', 'proteinG', 'fatG', 'plateGroup'],
+      },
+    },
+    alternatives: {
+      type: 'array',
+      description: 'Up to 3 plausible alternative dishes or interpretations if visuals could match similar menus.',
+      items: {
+        type: 'object',
+        properties: {
+          nameId: { type: 'string' },
+          nameEn: { type: 'string' },
+          catalogId: { type: 'string' },
+          confidence: { type: 'integer' },
+          reasonId: { type: 'string' },
+          reasonEn: { type: 'string' },
+        },
+        required: ['nameId', 'nameEn'],
+      },
+    },
+    caloriesKcal: { type: 'number' },
+    carbsG: { type: 'number' },
+    proteinG: { type: 'number' },
+    fatG: { type: 'number' },
+    saturatedFatG: { type: 'number' },
+    fiberG: { type: 'number' },
+    sugarG: { type: 'number' },
+    sodiumMg: { type: 'number' },
+    calciumMg: { type: 'number' },
+    ironMg: { type: 'number' },
+    vitaminCMg: { type: 'number' },
     isiPiringku: {
-      type: Type.OBJECT,
+      type: 'object',
       properties: {
-        pokok: { type: Type.NUMBER },
-        sayur: { type: Type.NUMBER },
-        lauk: { type: Type.NUMBER },
-        buah: { type: Type.NUMBER },
+        pokok: { type: 'number' },
+        sayur: { type: 'number' },
+        lauk: { type: 'number' },
+        buah: { type: 'number' },
       },
       required: ['pokok', 'sayur', 'lauk', 'buah'],
     },
-    co2eKg: { type: Type.NUMBER },
-    waterFootprintL: { type: Type.NUMBER },
-    flwRiskPct: { type: Type.NUMBER },
-    plantProteinRatio: { type: Type.NUMBER },
-    localFarmerPct: { type: Type.NUMBER },
+    co2eKg: { type: 'number' },
+    waterFootprintL: { type: 'number' },
+    flwRiskPct: { type: 'number' },
+    plantProteinRatio: { type: 'number' },
+    localFarmerPct: { type: 'number' },
     visualCuesId: {
-      type: Type.ARRAY,
-      items: { type: Type.STRING },
+      type: 'array',
+      items: { type: 'string' },
       description: '3 to 4 concise Indonesian visual observations explaining portion & cooking style.',
     },
     visualCuesEn: {
-      type: Type.ARRAY,
-      items: { type: Type.STRING },
+      type: 'array',
+      items: { type: 'string' },
     },
     friendlyTipId: {
-      type: Type.STRING,
-      description: 'Warm, relatable everyday Indonesian nutrition & earth-friendly tip.',
+      type: 'string',
+      description: 'Warm, practical everyday Indonesian nutrition & earth-friendly tip.',
     },
     friendlyTipEn: {
-      type: Type.STRING,
-      description: 'Warm, relatable everyday English nutrition & earth-friendly tip.',
+      type: 'string',
+      description: 'Warm, practical everyday English nutrition & earth-friendly tip.',
     },
     suggestedSwapId: {
-      type: Type.STRING,
-      description: 'One practical Indonesian food/drink swap to make the meal healthier or greener.',
+      type: 'string',
+      description: 'One actionable Indonesian food/drink swap to make this meal healthier or lower emission.',
     },
     suggestedSwapEn: {
-      type: Type.STRING,
+      type: 'string',
     },
   },
   required: [
     'isFoodDetected',
+    'scanType',
     'matchedCatalogId',
     'confidence',
     'dishNameId',
@@ -168,113 +220,80 @@ const FOOD_ANALYSIS_SCHEMA = {
   ],
 };
 
-function sanitizeReconciledAnalysis(raw) {
-  const components = Array.isArray(raw?.components)
-    ? raw.components
-        .filter((c) => c && typeof c.nameId === 'string' && Number(c.grams) > 0)
-        .map((c) => {
-          const carbsG = Math.max(0, Number(c.carbsG || 0));
-          const proteinG = Math.max(0, Number(c.proteinG || 0));
-          const fatG = Math.max(0, Number(c.fatG || 0));
-          const atwater = Math.round(carbsG * 4 + proteinG * 4 + fatG * 9);
-          const rawKcal = Math.max(0, Math.round(Number(c.caloriesKcal || 0)));
-          const caloriesKcal =
-            rawKcal > 0 && Math.abs(rawKcal - atwater) <= Math.max(35, atwater * 0.25)
-              ? rawKcal
-              : Math.max(rawKcal, atwater);
+const SYSTEM_INSTRUCTION = [
+  'Anda adalah ahli gizi klinis Indonesia, auditor data FatSecret Indonesia (fatsecret.co.id), dan spesialis TKPI Kemenkes RI 2026.',
+  'Prinsip akurasi wajib:',
+  '1. Kalibrasi ukuran porsi Indonesia dari referensi visual nyata: 1 centong nasi datar ~100g (piring penuh warteg ~180g, nasi setengah ~100g), 1 potong sedang tempe ~45g, 1 potong tahu ~50g, 1 butir telur ayam ~55g, 1 potong ayam goreng paha/dada ~85-100g, 1 sendok makan bumbu kacang/kuah/sambal ~15g, 1 gelas kopi/es teh standar Indonesia ~250-320ml.',
+  '2. Wajib deteksi metode masak & kalori tersembunyi: tambahkan minyak serap untuk gorengan/crispy (sekitar +5-9g lemak per 100g), lemak jenuh santan pada rendang/gulai/lontong sayur, serta gula cair pada es teh/kopi susu/jus kemasan.',
+  '3. Konsistensi Atwater ketat pada setiap komponen dan total: kalori ~= (karbohidrat x 4) + (protein x 4) + (lemak x 9), serta pastikan (karbohidrat + protein + lemak) tidak melebihi berat gram komponen.',
+  '4. Jika gambar berisi tabel "Informasi Nilai Gizi" / "Nutrition Facts" BPOM, set scanType = "nutrition_label", baca teks angka per sajian (takaran saji, energi, protein, lemak total, lemak jenuh, karbohidrat, serat, gula, natrium/garam) secara presisi huruf-demi-huruf, dan isi `labelInfo`.',
+  '5. Sertakan maksimal 3 kandidat alternatif di `alternatives` bila visual hidangan mirip dengan menu Nusantara lain (misal soto ayam vs soto lamongan, tahu goreng vs tahu isi).',
+  '6. Gunakan bahasa yang hangat, ramah, inklusif, bebas istilah menghakimi, dan sesuai konteks harian Indonesia.',
+  buildTkpiReferencePrompt(),
+].join('\n\n');
 
-          return {
-            nameId: String(c.nameId).trim(),
-            nameEn: String(c.nameEn || c.nameId).trim(),
-            grams: Math.max(1, Math.round(Number(c.grams || 50))),
-            caloriesKcal,
-            carbsG: Number(carbsG.toFixed(1)),
-            proteinG: Number(proteinG.toFixed(1)),
-            fatG: Number(fatG.toFixed(1)),
-            fiberG: Number(Math.max(0, Number(c.fiberG || 0)).toFixed(1)),
-            sugarG: Number(Math.max(0, Number(c.sugarG || 0)).toFixed(1)),
-            sodiumMg: Math.max(0, Math.round(Number(c.sodiumMg || 0))),
-            plateGroup: ['pokok', 'sayur', 'lauk', 'buah', 'minuman', 'bumbu'].includes(c.plateGroup)
-              ? c.plateGroup
-              : 'lauk',
-          };
-        })
-    : [];
+function buildUserAnalysisPrompt({
+  userHint = '',
+  scanMode = 'auto',
+  cookingStyle = 'auto',
+  portionSize = 'auto',
+  sweetness = 'auto',
+  catalogIndex = '',
+}) {
+  const modeGuidance =
+    scanMode === 'label'
+      ? 'Fokus mode OCR: pengguna memindai Label Informasi Nilai Gizi kemasan BPOM. Ekstrak nilai gizi per 1 takaran saji dengan sangat teliti.'
+      : scanMode === 'plate'
+        ? 'Fokus mode Piring: pecah seluruh lauk, nasi/karbo, sayur, sambal, kuah, dan buah sebagai komponen terpisah.'
+        : 'Deteksi otomatis apakah foto berisi makanan piring, minuman gelas, atau label nilai gizi kemasan.';
 
-  let carbsG = Math.max(0, Number(raw?.carbsG || 0));
-  let proteinG = Math.max(0, Number(raw?.proteinG || 0));
-  let fatG = Math.max(0, Number(raw?.fatG || 0));
-  let fiberG = Math.max(0, Number(raw?.fiberG || 0));
-  let sugarG = Math.max(0, Number(raw?.sugarG || 0));
-  let sodiumMg = Math.max(0, Math.round(Number(raw?.sodiumMg || 0)));
-  let estimatedGrams = Math.max(10, Math.round(Number(raw?.estimatedGrams || 0)));
+  const prepLines = [];
+  if (cookingStyle === 'fried') prepLines.push('Pengguna menandai lauk dimasak goreng/tepung (perhitungkan penyerapan minyak goreng).');
+  if (cookingStyle === 'santan') prepLines.push('Pengguna menandai adanya santan atau kuah gulai kental (perhitungkan lemak jenuh & natrium).');
+  if (cookingStyle === 'steamed_grilled') prepLines.push('Pengguna menandai olahan kukus/rebus/bakar (minyak tambah minimal).');
 
-  if (components.length > 0) {
-    const sumGrams = components.reduce((s, c) => s + c.grams, 0);
-    const sumCarbs = components.reduce((s, c) => s + c.carbsG, 0);
-    const sumProtein = components.reduce((s, c) => s + c.proteinG, 0);
-    const sumFat = components.reduce((s, c) => s + c.fatG, 0);
-    const sumFiber = components.reduce((s, c) => s + c.fiberG, 0);
-    const sumSugar = components.reduce((s, c) => s + c.sugarG, 0);
-    const sumSodium = components.reduce((s, c) => s + c.sodiumMg, 0);
+  if (portionSize === 'small') prepLines.push('Pengguna memilih ukuran porsi kecil / nasi setengah (~0.7x porsi standar).');
+  if (portionSize === 'large') prepLines.push('Pengguna memilih ukuran porsi jumbo / tambah nasi (~1.35x porsi standar).');
 
-    if (sumGrams > 0) estimatedGrams = sumGrams;
-    if (sumCarbs + sumProtein + sumFat > 0) {
-      carbsG = Number(sumCarbs.toFixed(1));
-      proteinG = Number(sumProtein.toFixed(1));
-      fatG = Number(sumFat.toFixed(1));
-      if (sumFiber > 0) fiberG = Number(sumFiber.toFixed(1));
-      if (sumSugar > 0) sugarG = Number(sumSugar.toFixed(1));
-      if (sumSodium > 0) sodiumMg = Math.round(sumSodium);
-    }
-  }
+  if (sweetness === 'less_sugar') prepLines.push('Untuk minuman/kuah manis: pengguna memesan less sugar (gula sekitar 35-50% dari standar).');
+  if (sweetness === 'no_sugar') prepLines.push('Untuk minuman: pengguna memesan tawar / 0 g gula tambahan.');
 
-  // Enforce FatSecret / Atwater energy consistency (4 kcal/g carb, 4 kcal/g protein, 9 kcal/g fat)
-  const atwaterTotal = Math.round(carbsG * 4 + proteinG * 4 + fatG * 9);
-  const rawTotalKcal = Math.max(0, Math.round(Number(raw?.caloriesKcal || 0)));
-  const caloriesKcal =
-    atwaterTotal > 0 && Math.abs(rawTotalKcal - atwaterTotal) > Math.max(30, atwaterTotal * 0.18)
-      ? atwaterTotal
-      : rawTotalKcal || atwaterTotal;
-
-  return {
-    ...raw,
-    components,
-    estimatedGrams,
-    caloriesKcal,
-    carbsG: Number(carbsG.toFixed(1)),
-    proteinG: Number(proteinG.toFixed(1)),
-    fatG: Number(fatG.toFixed(1)),
-    saturatedFatG: Number(Math.max(0, Number(raw?.saturatedFatG ?? fatG * 0.32)).toFixed(1)),
-    fiberG: Number(fiberG.toFixed(1)),
-    sugarG: Number(sugarG.toFixed(1)),
-    sodiumMg,
-    calciumMg: Math.max(0, Math.round(Number(raw?.calciumMg || 65))),
-    ironMg: Number(Math.max(0, Number(raw?.ironMg || 2.1)).toFixed(1)),
-    vitaminCMg: Math.max(0, Math.round(Number(raw?.vitaminCMg || 10))),
-    co2eKg: Number(Math.max(0.05, Number(raw?.co2eKg || 0.65)).toFixed(2)),
-    waterFootprintL: Math.max(20, Math.round(Number(raw?.waterFootprintL || 320))),
-    flwRiskPct: Math.max(2, Math.min(45, Math.round(Number(raw?.flwRiskPct || 10)))),
-    plantProteinRatio: Math.max(0, Math.min(100, Math.round(Number(raw?.plantProteinRatio || 50)))),
-    localFarmerPct: Math.max(20, Math.min(100, Math.round(Number(raw?.localFarmerPct || 88)))),
-    confidence: Math.max(30, Math.min(99, Math.round(Number(raw?.confidence || 88)))),
-  };
+  return [
+    'Analisis gambar ini sekarang dan kembalikan JSON terstruktur sesuai skema.',
+    modeGuidance,
+    prepLines.length ? `Kalibrasi konteks dari pengguna:\n- ${prepLines.join('\n- ')}` : '',
+    userHint ? `Catatan tambahan pengguna: "${String(userHint).slice(0, 240)}"` : '',
+    catalogIndex ? `Daftar ID Katalog TKPI Nutrio:\n${String(catalogIndex).slice(0, 3800)}` : '',
+  ]
+    .filter(Boolean)
+    .join('\n\n');
 }
 
 async function startServer() {
   const app = express();
-  app.use(express.json({ limit: '12mb' }));
+  app.use(express.json({ limit: '14mb' }));
 
   app.get('/api/health', (_req, res) => {
     res.json({
       ok: true,
       aiConfigured: Boolean((process.env.GEMINI_API_KEY || '').trim()),
+      model: SCAN_MODEL,
+      engine: 'gemini-interactions-v1',
     });
   });
 
   app.post('/api/analyze-food', async (req, res) => {
     try {
-      const { imageBase64, mimeType, userHint = '', catalogIndex = '' } = req.body || {};
+      const {
+        imageBase64,
+        mimeType,
+        userHint = '',
+        scanMode = 'auto',
+        cookingStyle = 'auto',
+        portionSize = 'auto',
+        sweetness = 'auto',
+        catalogIndex = '',
+      } = req.body || {};
 
       if (!imageBase64 || typeof imageBase64 !== 'string') {
         return res.status(400).json({
@@ -294,46 +313,46 @@ async function startServer() {
       if (!ai) {
         return res.status(503).json({
           error:
-            'Kunci Gemini AI di server belum tersedia. Periksa pengaturan Secrets atau gunakan pencarian manual Daftar Makanan.',
+            'Kunci Gemini AI di server belum tersedia. Periksa pengaturan Secrets atau gunakan pencarian manual / contoh TKPI.',
         });
       }
 
-      const prompt = [
-        'Anda adalah ahli gizi klinis Indonesia dan spesialis database FatSecret Indonesia (fatsecret.co.id) serta TKPI Kemenkes RI 2026.',
-        'Tugas Anda: analisis foto makanan/minuman ini dengan sangat akurat.',
-        'Aturan penting:',
-        '1. Periksa dulu apakah foto benar-benar berisi makanan atau minuman (isFoodDetected). Jika bukan makanan (misal wajah, meja kosong, teks, pemandangan), set isFoodDetected = false dan beri penjelasan ramah.',
-        '2. Identifikasi SETIAP komponen makanan/lauk/sayur/minuman yang terlihat di piring atau gelas secara terpisah di array `components` (misalnya: Nasi Putih 150g, Ayam Goreng 85g, Tempe Goreng 45g, Sayur Bayam 70g, Sambal 15g).',
-        '3. Gunakan takaran porsi realistis Indonesia (piring warteg, mangkuk bakso, potong tahu/tempe, gelas es kopi) dan angka gizi yang akurat mengikuti standar FatSecret Indonesia & TKPI Kemenkes RI.',
-        '4. Pastikan kalori konsisten dengan rumus Atwater: kalori ≈ (karbohidrat × 4) + (protein × 4) + (lemak × 9). Jangan melebih-lebihkan atau meremehkan minyak goreng, santan, kuah, dan gula pada minuman manis.',
-        '5. Cocokkan dengan `matchedCatalogId` dari daftar katalog di bawah HANYA jika foto adalah 1 menu yang sangat cocok. Jika foto berupa nasi campur/warteg/kombinasi khusus atau tidak ada di daftar, isi matchedCatalogId = "custom".',
-        '6. Untuk friendlyTipId dan suggestedSwapId, gunakan bahasa Indonesia sehari-hari yang hangat, ceria, praktis, dan relate untuk anak kos/keluarga Indonesia (hindari jargon regulasi yang terlalu kaku).',
-        userHint ? `Petunjuk tambahan dari pengguna: "${String(userHint).slice(0, 220)}"` : '',
-        catalogIndex ? `Daftar ID Katalog Nutrio:\n${String(catalogIndex).slice(0, 3500)}` : '',
-      ]
-        .filter(Boolean)
-        .join('\n\n');
+      const prompt = buildUserAnalysisPrompt({
+        userHint,
+        scanMode,
+        cookingStyle,
+        portionSize,
+        sweetness,
+        catalogIndex,
+      });
 
-      const response = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
-        contents: {
-          parts: [
-            {
-              inlineData: {
-                mimeType: cleanMime,
-                data: cleanBase64,
-              },
-            },
-            { text: prompt },
-          ],
+      const interaction = await ai.interactions.create({
+        model: SCAN_MODEL,
+        store: false,
+        system_instruction: SYSTEM_INSTRUCTION,
+        input: [
+          {
+            type: 'image',
+            data: cleanBase64,
+            mime_type: cleanMime,
+            resolution: 'high',
+          },
+          {
+            type: 'text',
+            text: prompt,
+          },
+        ],
+        generation_config: {
+          thinking_level: 'medium',
         },
-        config: {
-          responseMimeType: 'application/json',
-          responseSchema: FOOD_ANALYSIS_SCHEMA,
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: FOOD_ANALYSIS_JSON_SCHEMA,
         },
       });
 
-      const rawText = (response.text || '').trim();
+      const rawText = (interaction.output_text || '').trim();
       if (!rawText) {
         return res.status(502).json({
           error: 'AI tidak mengembalikan hasil analisis. Silakan coba foto dengan pencahayaan lebih jelas.',
@@ -349,16 +368,18 @@ async function startServer() {
           isFoodDetected: false,
           notFoodReasonId:
             parsed.notFoodReasonId ||
-            'Hmm, sepertinya belum terlihat makanan atau minuman di foto ini. Coba arahkan kamera lebih dekat ke piring ya!',
+            'Hmm, sepertinya belum terlihat makanan, minuman, atau label gizi di foto ini. Arahkan kamera lebih dekat ya!',
           notFoodReasonEn:
             parsed.notFoodReasonEn ||
-            'No clear food or beverage was detected in this photo. Try taking a closer shot of your meal!',
+            'No clear food, beverage, or nutrition label was detected. Try taking a closer shot!',
         });
       }
 
-      const reconciled = sanitizeReconciledAnalysis(parsed);
+      const reconciled = reconcileFullScanAnalysis(parsed, indonesianMenuCatalog);
       return res.status(200).json({
         isFoodDetected: true,
+        engine: 'gemini-interactions',
+        model: SCAN_MODEL,
         analysis: reconciled,
       });
     } catch (err) {
@@ -386,8 +407,11 @@ async function startServer() {
   } else {
     const distDir = path.resolve(__dirname, 'dist');
     app.use(express.static(distDir));
-    app.get('*', (_req, res) => {
-      res.sendFile(path.join(distDir, 'index.html'));
+    app.use((req, res, next) => {
+      if (req.method !== 'GET' || req.path.startsWith('/api/')) {
+        return next();
+      }
+      return res.sendFile(path.join(distDir, 'index.html'));
     });
   }
 
