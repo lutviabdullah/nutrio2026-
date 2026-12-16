@@ -1,6 +1,6 @@
 <div align="center">
 
-  <h1>🥗🌱 Nutrio 2026</h1>
+  <h1>🥗🌱 Nutrio - Nutrition Intelligence Apps </h1>
   <p><strong>AI-Powered Nutrition Intelligence, Kemenkes <em>Isi Piringku</em> Curriculum & Planetary ESG Food Companion</strong></p>
   <p><em>A full-stack Progressive Web App (PWA) helping Southeast Asian students and young adults scan meals with AI, align portions with Indonesian Ministry of Health guidelines, and evaluate the environmental footprint of everyday food choices.</em></p>
 
@@ -74,3 +74,62 @@ flowchart TD
 
     style Client fill:#FAF9F6,stroke:#2E6F5E,color:#182622
     style Engines fill:#FAF9F6,stroke:#D97742
+
+##Anatomy
+nutrio2026-/
+├── index.html                        # PWA shell & viewport entry
+├── server.ts                         # TypeScript backend service for AI meal analysis
+├── package.json                      # Dependencies & build/test scripts
+├── vite.config.js                    # Vite bundler configuration
+├── .env.example                      # Required environment variable template
+├── FIREBASE_DATA_MODEL.md            # Firestore collection & schema specification
+├── firebase.json                     # Firebase Hosting & Firestore deployment config
+├── firestore.rules                   # Declarative Firestore security rules
+├── firestore.indexes.json            # Composite Firestore query indexes
+├── public/
+│   └── manifest.webmanifest          # Progressive Web App manifest
+└── src/
+    ├── main.jsx                      # React root mount
+    ├── App.jsx                       # Application routing & global state orchestration
+    ├── styles.css                    # Custom neomorphic & botanical styling tokens
+    ├── firebaseClient.js             # Firebase SDK initialization
+    ├── services/
+    │   └── firebaseService.js        # Firestore CRUD operations & auth sync
+    ├── components/
+    │   ├── HomeDashboard.jsx         # Daily nutrition & ESG summary hub
+    │   ├── FoodPhotoScanner.jsx      # AI camera/upload meal scanning interface
+    │   ├── FatSecretNutritionCard.jsx# Structured macro & serving breakdown card
+    │   ├── FoodCatalogView.jsx       # Searchable Indonesian food database view
+    │   ├── IsiPiringkuPlate.jsx      # Interactive Kemenkes balanced-plate visualizer
+    │   ├── InteractiveCurriculum.jsx # Guided health & nutrition learning modules
+    │   ├── EsgGiziView.jsx           # Planetary nutrition & ESG impact dashboard
+    │   ├── NutrioMascot.jsx          # Custom animated SVG mascot companion
+    │   └── ProfileView.jsx           # User goals, preferences & progress stats
+    ├── data/
+    │   ├── foodCatalog.js            # Curated food nutrition & sustainability dataset
+    │   ├── kemenkesCurriculum.js     # Indonesian Ministry of Health guidelines data
+    │   ├── curriculumModules.js      # Structured lesson & quiz content
+    │   ├── esgIndonesia.js           # Regional food system ESG benchmarks
+    │   ├── esgRelatable.js           # Everyday environmental impact conversions
+    │   └── i18n.js                   # Bilingual UI & nutrition terminology dictionary
+    └── utils/
+        ├── aiFoodAnalyzer.js         # AI vision prompt & response parser
+        ├── nutritionScanEngine.js    # Core nutrient aggregation & scoring logic
+        ├── fatSecretCalc.js          # Serving & macro calculation helpers
+        ├── curriculumPdf.js          # Client-side PDF summary generator
+        └── *.test.ts                 # Automated unit tests for scan, calc & ESG engines
+
+        ##QUICKSTART TESTING
+# Clone the repository
+git clone [https://github.com/lutviabdullah/nutrio2026-.git](https://github.com/lutviabdullah/nutrio2026-.git)
+cd nutrio2026-
+
+# Install dependencies (supports npm or bun)
+npm install
+
+# Copy environment template and add your Firebase & AI API keys
+cp .env.example .env
+
+##run locally
+# Start the Vite frontend development server
+npm run dev
